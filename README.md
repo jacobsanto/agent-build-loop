@@ -18,7 +18,7 @@ flowchart LR
 ```
 
 1. **Define done before building.** The agent rates the risk by asking what happens to a customer if this breaks. Then it writes requirements and exact evals. Each eval names the lazy implementation it would catch.
-2. **Nobody reviews their own work.** Builder, verifier and reviewer are separate agents with separate context. The builder can't change the evals.
+2. **Nobody reviews their own work.** Builder, verifier and reviewer are separate agents with separate context. The builder isn't allowed to change the evals.
 3. **Loops have a limit.** After five rounds, or two failed attempts at the same problem, the agents stop and come back to you.
 4. **Someone tries it cold.** A last agent uses the live app as a new customer, locked out of the code.
 
