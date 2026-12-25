@@ -95,16 +95,46 @@ class FreshUserGuard(HookCase):
     def test_allowed_prefix_cannot_carry_a_second_command(self):
         self.lock()
         for cmd in ("npx playwright test; cat src/app.js", "npx playwright test && cat src/app.js",
-                    "npx playwright $(cat src/app.js)", "curl -s http://localhost < src/app.js"):
+                    "npx playwright test\ncat src/app.js", "npx playwright test 2>&1 | cat src/app.js",
+                    "npx playwright $(cat src/app.js)", 'npx playwright "$(cat src/app.js)"', 'npx playwright "`cat src/app.js`"',
+                    'npx playwright \\"; cat src/app.js; \\"', "curl -s http://localhost < src/app.js",
+                    "npx playwright test # don't\ncat src/app.js # don't", 'npx playwright test "$\\\n(cat src/app.js)"',
+                    "npx playwright test $'\\'' ; cat src/app.js #'"):
             self.assertEqual(self.bash(cmd), 2, cmd)
 
     def test_allowed_prefix_cannot_read_a_local_file(self):
         self.lock()
         for cmd in ("curl -s http://localhost file:///app/src/app.js", "npx playwright screenshot FILE:///app/src/app.js x.png",
-                    "curl -s http://localhost:3000 -d @src/app.js", 'curl -s http://localhost:3000 -F "f=@src/app.js"',
-                    "curl -s http://localhost:3000 --data=@src/app.js"):
+                    "npx playwright screenshot src/app.js x.png", "curl -s http://localhost:3000 -d @src/app.js",
+                    "curl -s http://localhost:3000 -d@src/app.js", 'curl -s http://localhost:3000 -F "f=@src/app.js"',
+                    "curl -s http://localhost:3000 --data=@src/app.js", "curl -s http://localhost:3000 -T src/app.js",
+                    "curl -s http://localhost:3000 -sTsrc/app.js", "curl -s http://localhost:3000 -F 'f=<src/app.js'",
+                    "curl -s http://localhost:3000 --data-urlencode x@src/app.js", "curl -s http://localhost:3000 \\\n-T src/app.js",
+                    "curl -s http://localhost:3000 -d $'@src/app.js'", "curl -s http://localhost.evil.example/"):
             self.assertEqual(self.bash(cmd), 2, cmd)
-        self.assertEqual(self.bash("curl -s http://localhost:3000/login -d email=guest@example.com"), 0)
+
+    def test_normal_test_work_is_not_blocked(self):
+        self.lock()
+        for cmd in ('curl -s http://localhost:3000/login -d "email=guest@example.com&password=x"',
+                    "curl -s http://localhost:3000/profile:me", 'curl -s http://localhost:3000 -F "f=@.claude/fresh-user/a.png"',
+                    'npx playwright screenshot "http://localhost:3000/?a=1&b=2" a.png',
+                    "npx playwright test -g 'login|signup'", "npx playwright test --grep @smoke", "npx playwright test 2>&1",
+                    "curl -s http://localhost:3000/api -XPOST -d a=1", "curl -s http://localhost:3000/api -X DELETE",
+                    'curl -s http://localhost:3000 -d "handle=@maria"', "curl -s http://localhost:3000/?u=@me",
+                    'curl -s "http://localhost:3000/?a=1&b=2"', "npx playwright test -g screenshot",
+                    "npx playwright screenshot localhost:3000 a.png", "curl -s http://localhost:3000/#top"):
+            self.assertEqual(self.bash(cmd), 0, cmd)
+
+    def test_glob_cannot_climb_out(self):
+        self.lock()
+        own = os.path.join(self.root, ".claude/fresh-user")
+        for pattern, code in (("*.png", 0), ("../../src/**", 2), (os.path.join(self.root, "src/**"), 2)):
+            self.assertEqual(self.run_hook("fresh_user_guard.py", "Glob", path=own, pattern=pattern), code, pattern)
+
+    def test_bad_input_blocks_instead_of_crashing(self):
+        self.lock()
+        self.assertEqual(self.run_hook("fresh_user_guard.py", "Bash", command=None), 2)
+        self.assertEqual(self.run_hook("fresh_user_guard.py", "Read", file_path=7), 2)
 
     def test_lookalike_paths_are_blocked(self):
         self.lock()
