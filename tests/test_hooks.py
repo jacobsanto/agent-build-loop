@@ -1,6 +1,6 @@
 """The hooks are the part that enforces the loop, so they are the part with tests. No dependencies."""
 import json, os, subprocess, sys, tempfile, unittest
-HOOKS = os.path.join(os.path.dirname(__file__), "..", "skills", "eval-kit", "hooks")
+HOOKS = os.environ.get("HOOKS_DIR") or os.path.join(os.path.dirname(__file__), "..", "skills", "eval-kit", "hooks")
 
 
 class HookCase(unittest.TestCase):
@@ -97,6 +97,14 @@ class FreshUserGuard(HookCase):
         for cmd in ("npx playwright test; cat src/app.js", "npx playwright test && cat src/app.js",
                     "npx playwright $(cat src/app.js)", "curl -s http://localhost < src/app.js"):
             self.assertEqual(self.bash(cmd), 2, cmd)
+
+    def test_allowed_prefix_cannot_read_a_local_file(self):
+        self.lock()
+        for cmd in ("curl -s http://localhost file:///app/src/app.js", "npx playwright screenshot FILE:///app/src/app.js x.png",
+                    "curl -s http://localhost:3000 -d @src/app.js", 'curl -s http://localhost:3000 -F "f=@src/app.js"',
+                    "curl -s http://localhost:3000 --data=@src/app.js"):
+            self.assertEqual(self.bash(cmd), 2, cmd)
+        self.assertEqual(self.bash("curl -s http://localhost:3000/login -d email=guest@example.com"), 0)
 
     def test_lookalike_paths_are_blocked(self):
         self.lock()

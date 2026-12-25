@@ -15,12 +15,13 @@ elif tool == "Bash":
     cmd = ti.get("command", "").strip()
     if cmd == "rm -f .claude/fresh-user.lock":
         sys.exit(0)
-    # An allowed prefix must not smuggle in a second command: "npx playwright test; cat src/app.js".
-    chained = re.search(r"[;|&`<>\n]|\$\(", cmd)
+    # An allowed prefix must not smuggle in a second command ("npx playwright test; cat src/app.js")
+    # or a local file ("curl -s http://localhost file:///app/src/app.js", "curl ... -d @src/app.js").
+    smuggled = re.search(r"[;|&`<>\n]|\$\(|file:|(?:^|[\s\"'=])@", cmd, re.I)
     allowed = [l.strip() for l in open(lock, encoding="utf-8") if l.strip() and not l.startswith("#")]
-    if not chained and any(cmd == a or cmd.startswith((a + " ", a + "/", a + ":")) for a in allowed):
+    if not smuggled and any(cmd == a or cmd.startswith((a + " ", a + "/", a + ":")) for a in allowed):
         sys.exit(0)
 else:
     sys.exit(0)
-print("Blocked: first-time-user test is running. The app's code and files are off-limits; use only the live app in the browser.", file=sys.stderr)
+print("Blocked: first-time-user test is running. The app's code and files are off-limits; use only the live app in the browser. Allowed shell commands must run alone: no pipes, redirects or chaining.", file=sys.stderr)
 sys.exit(2)
